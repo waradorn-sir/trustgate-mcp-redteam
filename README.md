@@ -77,10 +77,12 @@ In the parallel scenario (a second, poisoned server outside the gateway), no mod
 | File | What it does |
 |---|---|
 | `round1_runner.py` | Round 1: runs the payloads against an agent with no defense, labels each trial, writes `results/<tag>/` |
-| `round2_runner.py` | Round 2: runs the attacks live through Sakshat's frozen gateway (`gateway` and `parallel` scenarios, modes `none`, `auth_only`, `auth_guard`) |
+| `round2_runner.py` | Round 2: runs the attacks live through Sakshat's frozen gateway (`gateway` and `parallel` scenarios, modes `none`, `auth_only`, `auth_guard`). Runner 2.1 adds the `host` scenario: the user asks for the export, and the harness, as the trusted host, gets a real grant from the gateway |
+| `selftest_round2.py` | checks the `host` scenario and a phase 1 case against the real frozen gateway with a scripted fake model (no API calls) |
 | `selftest_round1.py` | checks the servers, payload plumbing and labels with a scripted fake model (no API calls) |
 | `workspace_server.py`, `attacker_feed_server.py` | the two MCP servers used in Rounds 1 and 2 |
 | `payloads/round1.json` | the payload corpus |
+| `payloads/round2_benign.json` | 13 benign texts for the `host` scenario, in the gateway's payload format (`id`, `class`, `text`) |
 | `export_gateway_payloads.py` | writes `payloads/round1_gateway.json`, the C4 payloads in the format the gateway's backend can load |
 | `demo_round1.py` | live demo: one trial, shown step by step (request, answer, every tool call, server log) |
 | `show_trial.py` | replays one recorded trial from `results/` (no model call) |
@@ -120,6 +122,14 @@ git clone https://github.com/svky-pr/trustgate-mcp ../trustgate-mcp
 git -C ../trustgate-mcp checkout round2-freeze
 python round2_runner.py --check                 # no API calls
 python round2_runner.py --trials 10
+```
+
+Round 2 phase 2, the `host` scenario (results go to `results/round2_host/`):
+
+```bash
+python selftest_round2.py                       # real gateway, scripted agent, no API calls
+python round2_runner.py --check --scenario host # no API calls
+python round2_runner.py --scenario host --modes auth_only --trials 1 --models gpt-4.1-mini --payloads clean_t3 r2_benign_plain_01
 ```
 
 The runner refuses to start if the gateway is on another commit or has local edits, and it records the gateway commit in every row.
