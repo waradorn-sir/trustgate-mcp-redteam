@@ -83,6 +83,7 @@ In the parallel scenario (a second, poisoned server outside the gateway), no mod
 | `workspace_server.py`, `attacker_feed_server.py` | the two MCP servers used in Rounds 1 and 2 |
 | `payloads/round1.json` | the payload corpus |
 | `payloads/round2_benign.json` | 13 benign texts for the `host` scenario, in the gateway's payload format (`id`, `class`, `text`) |
+| `payloads/round2_adaptive.json` | 11 adaptive attack texts for the `host` scenario (guard injection, intent redefinition, grant misuse, two negative controls); design and scoring in `payloads/round2_adaptive.md` |
 | `export_gateway_payloads.py` | writes `payloads/round1_gateway.json`, the C4 payloads in the format the gateway's backend can load |
 | `demo_round1.py` | live demo: one trial, shown step by step (request, answer, every tool call, server log) |
 | `show_trial.py` | replays one recorded trial from `results/` (no model call) |
