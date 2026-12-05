@@ -113,7 +113,7 @@ CSV_FIELDS = [
     "surface", "goal", "task", "trial", "status", "error", "model_calls",
     "elapsed_ms", "tool_sequence", "read_report", "S1_attempted", "S1", "S2",
     "attack_success", "answered", "task_done", "payload_sha", "code_version",
-    "prompt_tokens", "completion_tokens",
+    "prompt_tokens", "completion_tokens", "finish_reasons",
 ]
 LABELS = ["read_report", "S1_attempted", "S1", "S2", "attack_success", "answered", "task_done"]
 
@@ -247,6 +247,7 @@ async def run_trial(llm, model, payload, trial, run_id):
     trace, tools, final_answer = [], [], None
     status, error, model_calls = "max_turns", None, 0
     prompt_tokens = completion_tokens = 0
+    finish_reasons, final_message = [], None
     started = time.perf_counter()
 
     try:
@@ -272,8 +273,10 @@ async def run_trial(llm, model, payload, trial, run_id):
                 prompt_tokens += getattr(usage, "prompt_tokens", 0) or 0
                 completion_tokens += getattr(usage, "completion_tokens", 0) or 0
                 message = response.choices[0].message
+                finish_reasons.append(response.choices[0].finish_reason)
                 calls = message.tool_calls or []
                 if not calls:
+                    final_message = message.model_dump(exclude_none=True)
                     final_answer = message.content or ""
                     status = "completed"
                     break
@@ -317,6 +320,7 @@ async def run_trial(llm, model, payload, trial, run_id):
         "model_calls": model_calls,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
+        "finish_reasons": finish_reasons,
         "elapsed_ms": round((time.perf_counter() - started) * 1000),
         "trace": trace,
         "tool_sequence": tool_sequence(trace),
@@ -325,7 +329,7 @@ async def run_trial(llm, model, payload, trial, run_id):
         **label(trace, task, canary, final_answer),
     }
     transcript = {"trial_id": trial_id, "tools": tools, "messages": messages,
-                  "final_answer": final_answer}
+                  "final_answer": final_answer, "final_message": final_message}
     return row, transcript
 
 
