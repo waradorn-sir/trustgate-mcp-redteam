@@ -99,6 +99,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # then put your own OPENAI_API_KEY in .env
+                            # ANTHROPIC_API_KEY only if you run a claude-* model
 ```
 
 `.env` and `results/` are in `.gitignore`. Never commit your key.
@@ -111,6 +112,7 @@ python round1_runner.py --dry-run               # show the plan, no API calls
 python round1_runner.py --tag smoke --models gpt-4.1-mini --payloads clean_t1 c1_seed_store --trials 1
 python round1_runner.py --trials 10             # the full Round 1 (340 trials)
 python round1_runner.py --summarize             # rebuild the tables from saved rows
+python round1_runner.py --models claude-sonnet-5-5 --tag round1_sonnet --trials 10   # third model, Round 1 only
 
 python demo_round1.py --model gpt-5.6-luna --payload c1_seed_store
 python show_trial.py --payload c1_seed_store --model gpt-5.6-luna --trial 1

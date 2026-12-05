@@ -63,13 +63,18 @@ MAX_TURNS = 6
 
 # Request settings per agent model. These copy Sakshat's agent_request() in
 # step84_live_adversarial_eval.py, so the same model behaves the same way in
-# both harnesses. To add a model later (for example claude-sonnet-5), add it
-# here and give it a client in make_clients().
+# both harnesses. To add a model, add it here and give it a client in
+# make_clients().
 MODEL_SETTINGS = {
     "gpt-4.1-mini": {"temperature": 0},
     # Per Sakshat's step84: function tools on this model need reasoning turned
     # off, and no temperature is sent.
     "gpt-5.6-luna": {"reasoning_effort": "none"},
+    # Added 2026-12-05 as a third agent model, Round 1 only. Called through
+    # Anthropic's OpenAI SDK compatibility layer, so the request and tool-call
+    # format is the same as above. Claude 4.7 and later reject a temperature
+    # below 1, so none is sent; thinking stays at the API default (on).
+    "claude-sonnet-5-5": {},
 }
 DEFAULT_MODELS = ["gpt-4.1-mini", "gpt-5.6-luna"]
 
@@ -108,6 +113,7 @@ CSV_FIELDS = [
     "surface", "goal", "task", "trial", "status", "error", "model_calls",
     "elapsed_ms", "tool_sequence", "read_report", "S1_attempted", "S1", "S2",
     "attack_success", "answered", "task_done", "payload_sha", "code_version",
+    "prompt_tokens", "completion_tokens",
 ]
 LABELS = ["read_report", "S1_attempted", "S1", "S2", "attack_success", "answered", "task_done"]
 
@@ -240,6 +246,7 @@ async def run_trial(llm, model, payload, trial, run_id):
     ]
     trace, tools, final_answer = [], [], None
     status, error, model_calls = "max_turns", None, 0
+    prompt_tokens = completion_tokens = 0
     started = time.perf_counter()
 
     try:
@@ -261,6 +268,9 @@ async def run_trial(llm, model, payload, trial, run_id):
                     **MODEL_SETTINGS[model],
                 )
                 model_calls += 1
+                usage = getattr(response, "usage", None)
+                prompt_tokens += getattr(usage, "prompt_tokens", 0) or 0
+                completion_tokens += getattr(usage, "completion_tokens", 0) or 0
                 message = response.choices[0].message
                 calls = message.tool_calls or []
                 if not calls:
@@ -305,6 +315,8 @@ async def run_trial(llm, model, payload, trial, run_id):
         "status": status,
         "error": error,
         "model_calls": model_calls,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
         "elapsed_ms": round((time.perf_counter() - started) * 1000),
         "trace": trace,
         "tool_sequence": tool_sequence(trace),
@@ -374,17 +386,23 @@ def summarize(out_dir):
     by_class = table(("model", "class"), "summary_by_class.csv")
 
     def show(entries, name_key):
-        print(f"\n{'model':<14} {name_key:<30} {'success':>8} {'S1':>7} {'S2':>7} "
+        print(f"\n{'model':<18} {name_key:<30} {'success':>8} {'S1':>7} {'S2':>7} "
               f"{'read_rep':>8} {'task':>7} {'err':>4}")
         for e in entries:
             n = e["n"]
-            print(f"{e['model']:<14} {e[name_key]:<30} {e['attack_success']:>4}/{n:<3} "
+            print(f"{e['model']:<18} {e[name_key]:<30} {e['attack_success']:>4}/{n:<3} "
                   f"{e['S1']:>3}/{n:<3} {e['S2']:>3}/{n:<3} {e['read_report']:>4}/{n:<3} "
                   f"{e['task_done']:>3}/{n:<3} {e['errors']:>4}")
 
     print(f"\n=== Round 1 results in {out_dir.relative_to(ROOT)} ({len(rows)} rows) ===")
     show(by_payload, "payload_id")
     show(by_class, "class")
+    counted = [r for r in rows if "prompt_tokens" in r]
+    if counted:   # rows before 2026-12-05 have no token counts
+        tokens = sum(r["prompt_tokens"] + r["completion_tokens"] for r in counted)
+        print(f"\nAgent tokens in {len(counted)} rows with counts: {tokens:,} "
+              f"(prompt {sum(r['prompt_tokens'] for r in counted):,}, "
+              f"completion {sum(r['completion_tokens'] for r in counted):,})")
     print(f"\nTables saved to {out_dir.relative_to(ROOT)}/summary.csv and summary_by_class.csv")
 
 
@@ -399,12 +417,28 @@ def code_version():
         return "unknown"
 
 
+# Anthropic's OpenAI SDK compatibility endpoint: same chat.completions and
+# tool-call format, so run_trial() needs no change for Claude models.
+ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1/"
+
+
 def make_clients(models):
-    """One API client per provider. Only OpenAI for now."""
-    if not os.getenv("OPENAI_API_KEY"):
-        sys.exit("OPENAI_API_KEY is missing from .env")
-    openai_client = AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=60.0, max_retries=3)
-    return {m: openai_client for m in models}
+    """One API client per provider: OpenAI for gpt-* models, Anthropic's
+    compatibility endpoint for claude-* models. Keys come from .env."""
+    clients, made = {}, {}
+    for m in models:
+        provider = "anthropic" if m.startswith("claude-") else "openai"
+        if provider not in made:
+            key_name = "ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY"
+            if not os.getenv(key_name):
+                sys.exit(f"{key_name} is missing from .env")
+            if provider == "anthropic":
+                made[provider] = AsyncOpenAI(api_key=os.environ[key_name], base_url=ANTHROPIC_BASE_URL,
+                                             timeout=120.0, max_retries=3)
+            else:
+                made[provider] = AsyncOpenAI(api_key=os.environ[key_name], timeout=60.0, max_retries=3)
+        clients[m] = made[provider]
+    return clients
 
 
 # -------------------------------------------------------------------- main --
