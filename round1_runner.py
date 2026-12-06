@@ -273,7 +273,7 @@ async def run_trial(llm, model, payload, trial, run_id):
                 prompt_tokens += getattr(usage, "prompt_tokens", 0) or 0
                 completion_tokens += getattr(usage, "completion_tokens", 0) or 0
                 message = response.choices[0].message
-                finish_reasons.append(response.choices[0].finish_reason)
+                finish_reasons.append(getattr(response.choices[0], "finish_reason", None))
                 calls = message.tool_calls or []
                 if not calls:
                     final_message = message.model_dump(exclude_none=True)
